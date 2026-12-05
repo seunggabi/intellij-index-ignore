@@ -32,7 +32,8 @@ None of them is a file that sits in the repository, reads like `.gitignore` and 
 
 ## How it works
 
-- Every folder a line matches becomes an **excluded folder** of the module that contains it — the same thing as *Mark Directory as → Excluded*.
+- Every folder a line matches is **excluded** — left out of indexing, Find in Files and Go to File, like *Mark Directory as → Excluded* — but **nothing is written to `.iml`**: the plugin hands the list to IntelliJ through an exclude policy, so there is no diff for teams that commit `.idea`.
+- **`.analysisignore` is read too.** It is the file IntelliJ itself is adding ([IJPL-252267](https://youtrack.jetbrains.com/issue/IJPL-252267)); keeping your rules there lets you drop the plugin once the built-in support ships. Both files are combined, `.analysisignore` first.
 - **When it applies** — automatically, no button to press:
   - 1 second after you stop typing in `.indexignore` (saved or not),
   - when the file changes on disk (git checkout, pull, another editor),
@@ -40,7 +41,7 @@ None of them is a file that sits in the repository, reads like `.gitignore` and 
   - when a folder that matches is created (say `dist/` after a build).
 
   A notification then says what changed: *Excluded 2 folders, indexing 1 again*.
-- Removing a line indexes its folders again. The plugin remembers which exclusions it added, so **exclusions you made yourself are never changed**. A matched folder that is deleted for a while (`dist/` after a clean) keeps its exclusion.
+- Removing a line indexes its folders again. **Exclusions you made yourself are never changed.** (0.1.0 wrote exclusions into `.iml`; 0.2.0 moves them out automatically.) A matched folder that is deleted for a while (`dist/` after a clean) keeps its exclusion.
 - **Folders not in the file are left alone**, not forced into the index: hand-made exclusions, *Ignored Files and Folders* and Gradle/Maven output folders keep working. You don't need to copy them into `.indexignore`; do it only to share them through the repository.
 - No `.indexignore` yet: one notification per project offers a default file. Its dialog lists the safe tool folders that exist here, folders you excluded by hand (source *excluded now*) and the `.gitignore` lines that match folders, each with a checkbox; all but the other `.gitignore` lines start checked.
 - **Tools → Index Ignore**: *Apply .indexignore Now* and *Create or Open .indexignore*.
@@ -75,7 +76,11 @@ As in Git, a folder inside an excluded folder cannot be re-included: write `/dat
 - Only `.indexignore` in the project folder is read; nested `.indexignore` files are not.
 - A matched folder must be inside a module content root. Folders outside every module are skipped.
 - `node_modules` is not searched unless a line mentions it. The scan stops 16 folders deep and after 200,000 folders; `.git`, `.idea`, symlinks and names in *Ignored Files and Folders* are skipped.
-- Exclusions live in the IDE project model (`.idea` / `.iml`), like ones made by hand. The list of folders the plugin added is kept per machine (`.idea/workspace.xml`), so on a teammate's machine exclusions that came in through a committed `.iml` count as hand-made until their own apply.
+- The current list is kept per machine (`.idea/workspace.xml`) so it applies the moment a project opens; the files themselves are the shared source.
+
+## Built-in IntelliJ support
+
+JetBrains is adding `.analysisignore` to the platform ([IJPL-252267](https://youtrack.jetbrains.com/issue/IJPL-252267)), off by default for now (registry `ide.analysisignore.file.enabled`). This plugin reads the same file, and adds `!` negation, `[a-z]` classes and escapes, which the built-in matcher does not have yet. Notes for that discussion: [docs/proposal](docs/proposal).
 
 ## Build
 

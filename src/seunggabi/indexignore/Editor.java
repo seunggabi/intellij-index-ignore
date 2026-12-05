@@ -21,7 +21,7 @@ final class Editor {
   private Editor() {}
 
   static boolean isIndexIgnore(PsiFile f) {
-    return f != null && IndexIgnore.FILE_NAME.equals(f.getName());
+    return f != null && IndexIgnore.FILE_NAMES.contains(f.getName());
   }
 
   /** Comments, {@code !} and a warning on folders that build tools or SDKs need indexed. */
