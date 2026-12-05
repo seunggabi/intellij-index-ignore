@@ -82,7 +82,7 @@ As in Git, a folder inside an excluded folder cannot be re-included: write `/dat
 
 ## Built-in IntelliJ support
 
-JetBrains is adding `.analysisignore` to the platform ([IJPL-252267](https://youtrack.jetbrains.com/issue/IJPL-252267)), off by default for now (registry `ide.analysisignore.file.enabled`). This plugin reads the same file, and adds `!` negation, `[a-z]` classes and escapes, which the built-in matcher does not have yet. Notes for that discussion: [docs/proposal](docs/proposal).
+JetBrains is adding `.analysisignore` to the platform ([IJPL-252267](https://youtrack.jetbrains.com/issue/IJPL-252267)), off by default for now (registry `ide.analysisignore.file.enabled`). This plugin reads the same file, and adds `!` negation, `[a-z]` classes and escapes, which the built-in matcher does not have yet. Feedback is posted on the ticket, and [JetBrains/intellij-community#3804](https://github.com/JetBrains/intellij-community/pull/3804) proposes adding these to the built-in matcher, plus `.claude`, `.cursor` and `.omc` as default exclusions. Notes: [docs/proposal](docs/proposal).
 
 ## Build
 
