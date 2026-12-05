@@ -6,7 +6,9 @@
 [![IntelliJ 2025.3+](https://img.shields.io/badge/IntelliJ-2025.3%2B-000000?logo=intellijidea)](https://www.jetbrains.com/idea/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**[⬇ Download latest](https://github.com/seunggabi/intellij-index-ignore/releases/latest)** · Settings → Plugins → ⚙ → Install Plugin from Disk
+[![JetBrains Marketplace](https://img.shields.io/jetbrains/plugin/v/37071?label=Marketplace)](https://plugins.jetbrains.com/plugin/37071-index-ignore)
+
+**[Install from Marketplace](https://plugins.jetbrains.com/plugin/37071-index-ignore)** · **[⬇ Download latest](https://github.com/seunggabi/intellij-index-ignore/releases/latest)** · Settings → Plugins → ⚙ → Install Plugin from Disk
 
 An IntelliJ plugin that reads a `.indexignore` file in the project folder, in `.gitignore` syntax, and keeps the folders it matches out of indexing.
 
