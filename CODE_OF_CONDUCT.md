@@ -6,6 +6,6 @@ In short: be respectful and constructive, assume good intent, and keep discussio
 insults and personal attacks are not accepted in issues, pull requests, discussions or any other project space.
 
 To report unacceptable behaviour, open a private
-[security advisory](https://github.com/seunggabi/intellij-index-ignore/security/advisories/new) or contact the maintainer through their
+[security advisory](https://github.com/seunggabi/jetbrains-index-ignore/security/advisories/new) or contact the maintainer through their
 GitHub profile. Reports are handled confidentially; maintainers may remove content and block participants who break
 these rules.

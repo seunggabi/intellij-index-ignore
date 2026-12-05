@@ -38,7 +38,7 @@ So a separate `.indexignore` request would probably be closed as a duplicate. Th
 
 ## Draft 1 (primary): comment on IJPL-252267
 
-> I maintain a small plugin that does this today on 2025.3+: https://github.com/seunggabi/intellij-index-ignore. It reads a
+> I maintain a small plugin that does this today on 2025.3+: https://github.com/seunggabi/jetbrains-index-ignore. It reads a
 > project-root `.indexignore` in `.gitignore` syntax and turns the matched folders into excluded folders. The plugin does that
 > through `ContentEntry.addExcludeFolder`, so it changes `.iml` files. That is exactly the problem this ticket solves, so
 > I'd much rather see `.analysisignore` ship. Some feedback from using the plugin:
@@ -64,7 +64,7 @@ So a separate `.indexignore` request would probably be closed as a duplicate. Th
 
 > For anyone who finds this ticket: the 2025.1 option ("Automatically exclude ignored directories from the analysis") is stored per
 > user in `workspace.xml`, and it writes the exclusions into `.iml`. A module-independent, file-based approach is now tracked in
-> IJPL-252267 (`.analysisignore`). Until then, https://github.com/seunggabi/intellij-index-ignore applies a project-root
+> IJPL-252267 (`.analysisignore`). Until then, https://github.com/seunggabi/jetbrains-index-ignore applies a project-root
 > `.indexignore` (gitignore syntax) automatically.
 
 ---
@@ -95,7 +95,7 @@ Post this only if JetBrains asks for a separate ticket, for example for one of t
 > **Use cases.** A team shares exclusions through the repository. A monorepo with many `target/` or `dist/` folders. AI agent
 > workspaces. A project opened without `.idea`, such as a fresh clone or a dev container.
 >
-> **Prior art.** The plugin https://github.com/seunggabi/intellij-index-ignore (2025.3+). Related: IJPL-72975, IJPL-9294,
+> **Prior art.** The plugin https://github.com/seunggabi/jetbrains-index-ignore (2025.3+). Related: IJPL-72975, IJPL-9294,
 > IJPL-8363, IJPL-252267.
 >
 > **Open questions.** Folders only, or files too? Nested files in subfolders? How should the file interact with build-tool

@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Questions and ideas
-    url: https://github.com/seunggabi/intellij-index-ignore/discussions
+    url: https://github.com/seunggabi/jetbrains-index-ignore/discussions
     about: Ask and discuss here
   - name: Built-in IntelliJ support (YouTrack IDEA-140714)
     url: https://youtrack.jetbrains.com/issue/IDEA-140714
