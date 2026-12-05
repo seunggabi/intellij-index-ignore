@@ -1,0 +1,37 @@
+name: Bug report
+description: Something in Index Ignore does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: indexignore
+    attributes:
+      label: .indexignore
+      description: The lines involved (paste the file if it is short).
+      render: gitignore
+  - type: input
+    id: ide
+    attributes:
+      label: IDE and version
+      placeholder: IntelliJ IDEA 2026.3.1
+    validations:
+      required: true
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: idea.log excerpt
+      description: Help → Show Log in Finder/Explorer; lines mentioning indexignore or the exception.
+      render: text
