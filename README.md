@@ -1,5 +1,11 @@
 # Index Ignore
 
+[![GitHub Stars](https://img.shields.io/github/stars/seunggabi/intellij-index-ignore?style=social)](https://github.com/seunggabi/intellij-index-ignore/stargazers)
+[![Release](https://github.com/seunggabi/intellij-index-ignore/actions/workflows/release.yml/badge.svg)](https://github.com/seunggabi/intellij-index-ignore/actions/workflows/release.yml)
+[![Latest Release](https://img.shields.io/github/v/release/seunggabi/intellij-index-ignore?color=blue)](https://github.com/seunggabi/intellij-index-ignore/releases/latest)
+[![IntelliJ 2025.3+](https://img.shields.io/badge/IntelliJ-2025.3%2B-000000?logo=intellijidea)](https://www.jetbrains.com/idea/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 **[⬇ Download latest](https://github.com/seunggabi/intellij-index-ignore/releases/latest)** · Settings → Plugins → ⚙ → Install Plugin from Disk
 
 An IntelliJ plugin that reads a `.indexignore` file in the project folder, in `.gitignore` syntax, and keeps the folders it matches out of indexing.
@@ -82,6 +88,15 @@ No Gradle: `build.sh` compiles with `javac` against the installed IntelliJ (2025
 ```
 
 CI (`.github/workflows/release.yml`) builds against IntelliJ 2025.3 on every push to `main` and creates a release when the version in `plugin.xml` is new.
+
+## Contributing
+
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+Security reports: [SECURITY.md](SECURITY.md).
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=seunggabi/intellij-index-ignore&type=Date)](https://star-history.com/#seunggabi/intellij-index-ignore&Date)
 
 ## License
 
