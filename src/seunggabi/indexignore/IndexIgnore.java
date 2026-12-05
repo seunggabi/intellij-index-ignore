@@ -18,11 +18,14 @@ import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.project.ProjectUtil;
+import com.intellij.openapi.project.RootsChangeRescanningInfo;
 import com.intellij.openapi.roots.ContentEntry;
 import com.intellij.openapi.roots.ExcludeFolder;
 import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.roots.ModuleRootModificationUtil;
+import com.intellij.openapi.roots.ex.ProjectRootManagerEx;
 import com.intellij.openapi.util.Computable;
+import com.intellij.openapi.util.EmptyRunnable;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VfsUtilCore;
@@ -32,12 +35,12 @@ import com.intellij.openapi.vfs.newvfs.BulkFileListener;
 import com.intellij.openapi.vfs.newvfs.events.VFileCreateEvent;
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent;
 import com.intellij.util.Alarm;
+import com.intellij.util.concurrency.AppExecutorUtil;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -50,18 +53,26 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 /**
- * Per-project engine: reads {@code .indexignore} from the project folder, finds the folders it matches and turns them
- * into excluded folders of the module that contains them. Only folders this plugin excluded are ever un-excluded
- * (their URLs are kept in {@link PropertiesComponent}), so exclusions made by hand stay as they are.
+ * Per-project engine. Reads {@code .analysisignore} and {@code .indexignore} from the project folder, finds the folders
+ * they match and reports them to IntelliJ through {@link ExcludePolicy}: nothing is written to {@code .iml}, and
+ * exclusions made by hand are never touched. The set is kept in {@link PropertiesComponent} so it applies from the
+ * first moment the project opens.
  */
 @Service(Service.Level.PROJECT)
 public final class IndexIgnore implements Disposable {
   static final String FILE_NAME = ".indexignore";
+  /** IntelliJ's own upcoming file (IJPL-252267), read too so a project can move to it without changes. */
+  static final String ANALYSIS_IGNORE = ".analysisignore";
+  static final List<String> FILE_NAMES = List.of(ANALYSIS_IGNORE, FILE_NAME);
   static final String GROUP = "Index Ignore";
-  private static final String OURS = "indexignore.excluded";
+  /** 0.1.0 wrote exclusions into module roots; they are moved out once. */
+  private static final String LEGACY_OURS = "indexignore.excluded";
+  private static final String URLS = "indexignore.urls";
   private static final String OFFERED = "indexignore.offered";
   private static final Logger LOG = Logger.getInstance(IndexIgnore.class);
   private static final int MAX_DEPTH = 16;
@@ -74,21 +85,24 @@ public final class IndexIgnore implements Disposable {
   static final List<String> SAFE = List.of(".omc", ".claude", "dist", "coverage", ".next", ".nuxt", ".turbo", ".cache",
       ".parcel-cache", ".pytest_cache", ".mypy_cache", ".ruff_cache", "__pycache__", "logs", "tmp");
 
-  /** One folder to exclude or un-exclude. */
-  record Change(String url, String path, boolean exclude, String source) {}
-
   /** One line proposed for a new {@code .indexignore}, with the folders it would match. */
   record Candidate(String entry, List<String> matches, String source, boolean safe) {}
 
   private final Project project;
   private final Alarm alarm;
-  private volatile String lastHandledText;
-  private volatile IgnoreRules rules;
+  /** File name → current text (editor document if open, else disk); missing = no such file. */
+  private final Map<String, String> texts = new ConcurrentHashMap<>();
+  private volatile String lastHandled;
+  private volatile IgnoreRules rules = IgnoreRules.parse("");
+  /** Folder URLs excluded right now; {@link ExcludePolicy} hands them to IntelliJ. */
+  private volatile Set<String> excluded;
   private Notification pending;
 
   public IndexIgnore(Project project) {
     this.project = project;
     this.alarm = new Alarm(Alarm.ThreadToUse.POOLED_THREAD, this);
+    List<String> saved = PropertiesComponent.getInstance(project).getList(URLS);
+    this.excluded = saved == null ? Set.of() : Set.copyOf(saved);
   }
 
   static IndexIgnore get(Project p) {
@@ -96,6 +110,10 @@ public final class IndexIgnore implements Disposable {
   }
 
   @Override public void dispose() {}
+
+  Set<String> excluded() {
+    return excluded;
+  }
 
   // ---- files -------------------------------------------------------------------------------------------------------
 
@@ -109,6 +127,11 @@ public final class IndexIgnore implements Disposable {
     return b == null ? null : b.resolve(FILE_NAME);
   }
 
+  boolean anyFile() {
+    Path b = base();
+    return b != null && FILE_NAMES.stream().anyMatch(n -> Files.isRegularFile(b.resolve(n)));
+  }
+
   String readText(Path p) {
     try {
       return p != null && Files.isRegularFile(p) ? Files.readString(p, StandardCharsets.UTF_8) : null;
@@ -118,20 +141,31 @@ public final class IndexIgnore implements Disposable {
     }
   }
 
-  IgnoreRules rules() {
-    IgnoreRules r = rules;
-    if (r == null) {
-      String text = readText(file());
-      r = rules = IgnoreRules.parse(text == null ? "" : text);
+  private void readAll() {
+    Path b = base();
+    if (b == null) return;
+    for (String n : FILE_NAMES) {
+      String t = readText(b.resolve(n));
+      if (t == null) texts.remove(n);
+      else texts.put(n, t);
     }
-    return r;
+  }
+
+  /** Both files in one rule list, .analysisignore first, so .indexignore can override it with {@code !}. */
+  private String combined() {
+    StringBuilder b = new StringBuilder();
+    for (String n : FILE_NAMES) {
+      String t = texts.get(n);
+      if (t != null) b.append(t).append('\n');
+    }
+    return b.toString();
   }
 
   // ---- startup and listening ---------------------------------------------------------------------------------------
 
   /**
-   * When it applies, so nothing waits for a click: when the project opens, 1 s after the last edit of .indexignore in
-   * the editor (saved or not), when the file changes on disk (git checkout, another editor), and when a matching
+   * When it applies, so nothing waits for a click: when the project opens, 1 s after the last edit of either file in
+   * the editor (saved or not), when a file changes on disk (git checkout, another editor), and when a matching
    * folder is created.
    */
   void start() {
@@ -143,19 +177,20 @@ public final class IndexIgnore implements Disposable {
     EditorFactory.getInstance().getEventMulticaster().addDocumentListener(new DocumentListener() {
       @Override public void documentChanged(DocumentEvent e) {
         VirtualFile vf = FileDocumentManager.getInstance().getFile(e.getDocument());
-        Path f = file();
-        if (vf == null || f == null || !vf.isInLocalFileSystem() || !vf.toNioPath().equals(f)) return;
-        String text = e.getDocument().getText();
-        schedule(() -> handle(text));
+        Path b = base();
+        if (vf == null || b == null || !vf.isInLocalFileSystem() || !FILE_NAMES.contains(vf.getName())
+            || !vf.toNioPath().equals(b.resolve(vf.getName()))) return;
+        texts.put(vf.getName(), e.getDocument().getText());
+        schedule(() -> update(true));
       }
     }, this);
-    Path f = file();
-    if (f == null) return;
-    if (Files.isRegularFile(f)) {
-      handle(readText(f));
+    migrateFromModuleRoots();
+    readAll();
+    if (!texts.isEmpty() || !excluded.isEmpty()) {
+      update(false);
     } else if (!PropertiesComponent.getInstance(project).getBoolean(OFFERED)) {
       List<Candidate> candidates = candidates();
-      if (!candidates.isEmpty() && candidates.stream().anyMatch(Candidate::safe)) {
+      if (candidates.stream().anyMatch(Candidate::safe)) {
         ApplicationManager.getApplication().invokeLater(() -> offerDefault(candidates), project.getDisposed());
       }
     }
@@ -167,46 +202,49 @@ public final class IndexIgnore implements Disposable {
   }
 
   private void onVfs(List<? extends VFileEvent> events) {
-    Path f = file();
-    if (f == null) return;
-    String filePath = f.toString().replace('\\', '/');
-    String basePath = f.getParent().toString().replace('\\', '/');
+    Path b = base();
+    if (b == null) return;
+    String basePath = b.toString().replace('\\', '/');
     boolean fileChanged = false;
     List<String> newDirs = new ArrayList<>();
     for (VFileEvent e : events) {
       String p = e.getPath();
-      if (p.equals(filePath)) fileChanged = true;
+      if (FILE_NAMES.stream().anyMatch(n -> p.equals(basePath + "/" + n))) fileChanged = true;
       else if (e instanceof VFileCreateEvent c && c.isDirectory() && p.startsWith(basePath + "/")) newDirs.add(p);
     }
-    if (fileChanged) schedule(() -> handle(readText(file())));
-    if (!newDirs.isEmpty() && Files.isRegularFile(f)) {
+    if (fileChanged) schedule(() -> {
+      readAll();
+      update(true);
+    });
+    if (!newDirs.isEmpty() && !rules.isEmpty()) {
       ApplicationManager.getApplication().executeOnPooledThread(() -> newFolders(basePath, newDirs));
     }
   }
 
-  /** Applies this text of .indexignore (null = no file: everything the plugin excluded is indexed again). */
-  private void handle(String text) {
-    if (project.isDisposed() || Objects.equals(text, lastHandledText)) return;
-    lastHandledText = text;
-    IgnoreRules r = IgnoreRules.parse(text == null ? "" : text);
+  /** Recomputes the excluded set from the current texts; tells IntelliJ when it changed. */
+  private void update(boolean notify) {
+    if (project.isDisposed()) return;
+    String text = combined();
+    if (Objects.equals(text, lastHandled)) return;
+    lastHandled = text;
+    IgnoreRules r = IgnoreRules.parse(text);
     rules = r;
-    List<Change> changes = changes(r);
-    if (!changes.isEmpty()) ApplicationManager.getApplication().invokeLater(() -> apply(changes, true), project.getDisposed());
+    publish(compute(r), notify, false);
   }
 
-  /** A folder created later (say, dist/ after a build) is excluded right away when the applied rules match it. */
+  /** A folder created later (say, dist/ after a build) is excluded right away when the rules match it. */
   private void newFolders(String basePath, List<String> dirs) {
-    IgnoreRules r = rules();
-    if (r.isEmpty()) return;
-    Set<String> excluded = excludedUrls();
-    List<Change> add = new ArrayList<>();
+    IgnoreRules r = rules;
+    Set<String> add = new LinkedHashSet<>();
     for (String d : dirs) {
       String rel = d.substring(basePath.length() + 1);
-      if (!r.isIgnored(rel, true) || ancestorIgnored(r, rel)) continue;
-      String url = VfsUtilCore.pathToUrl(d);
-      if (!excluded.contains(url)) add.add(new Change(url, rel, true, FILE_NAME));
+      if (r.isIgnored(rel, true) && !ancestorIgnored(r, rel)) add.add(VfsUtilCore.pathToUrl(d));
     }
-    if (!add.isEmpty()) ApplicationManager.getApplication().invokeLater(() -> apply(add, true), project.getDisposed());
+    add.removeAll(excluded);
+    if (add.isEmpty()) return;
+    Set<String> next = new TreeSet<>(excluded);
+    next.addAll(add);
+    publish(next, false, false);
   }
 
   private static boolean ancestorIgnored(IgnoreRules r, String rel) {
@@ -216,14 +254,36 @@ public final class IndexIgnore implements Disposable {
     return false;
   }
 
-  // ---- diff --------------------------------------------------------------------------------------------------------
-
-  Set<String> ours() {
-    List<String> l = PropertiesComponent.getInstance(project).getList(OURS);
-    return l == null ? new LinkedHashSet<>() : new LinkedHashSet<>(l);
+  /** Stores the set, rescans roots on the EDT and optionally says what changed. */
+  private void publish(Set<String> next, boolean notify, boolean always) {
+    Set<String> prev = excluded;
+    if (next.equals(prev)) {
+      if (always) ApplicationManager.getApplication().invokeLater(
+          () -> info("Nothing to change", "The excluded folders match the file already."), project.getDisposed());
+      return;
+    }
+    excluded = Set.copyOf(next);
+    PropertiesComponent.getInstance(project).setList(URLS, new ArrayList<>(new TreeSet<>(next)));
+    int added = (int) next.stream().filter(u -> !prev.contains(u)).count();
+    int removed = (int) prev.stream().filter(u -> !next.contains(u)).count();
+    ApplicationManager.getApplication().invokeLater(() -> {
+      if (project.isDisposed()) return;
+      Runnable rescan = () -> ProjectRootManagerEx.getInstanceEx(project)
+          .makeRootsChange(EmptyRunnable.getInstance(), RootsChangeRescanningInfo.TOTAL_RESCAN);
+      ApplicationManager.getApplication().runWriteAction(rescan);
+      if (notify || always) {
+        List<String> parts = new ArrayList<>();
+        if (added > 0) parts.add("Excluded " + added + " folder" + (added == 1 ? "" : "s"));
+        if (removed > 0) parts.add((parts.isEmpty() ? "I" : "i") + "ndexing " + removed + " again");
+        info("Index Ignore applied", String.join(", ", parts) + ".");
+      }
+    }, project.getDisposed());
   }
 
-  Set<String> excludedUrls() {
+  // ---- matching ----------------------------------------------------------------------------------------------------
+
+  /** Folder URLs excluded by hand in module settings; the plugin leaves them and everything below alone. */
+  Set<String> manualUrls() {
     return ApplicationManager.getApplication().runReadAction((Computable<Set<String>>) () -> {
       Set<String> out = new HashSet<>();
       if (project.isDisposed()) return out;
@@ -234,60 +294,77 @@ public final class IndexIgnore implements Disposable {
     });
   }
 
-  private List<String> contentRootUrls() {
-    return ApplicationManager.getApplication().runReadAction((Computable<List<String>>) () -> {
-      List<String> out = new ArrayList<>();
-      if (project.isDisposed()) return out;
-      for (Module m : ModuleManager.getInstance(project).getModules()) {
-        for (ContentEntry ce : ModuleRootManager.getInstance(m).getContentEntries()) out.add(ce.getUrl());
-      }
-      return out;
-    });
-  }
-
-  /** What applying these rules would do: folders to exclude, and folders this plugin excluded that no longer match. */
-  List<Change> changes(IgnoreRules r) {
+  /**
+   * Folders the rules match now. A folder that is gone but still matched (dist/ after a clean) keeps its URL, so it is
+   * excluded again the moment it comes back.
+   */
+  Set<String> compute(IgnoreRules r) {
     Path base = base();
-    if (base == null) return List.of();
-    Set<String> excluded = excludedUrls();
-    Set<String> ours = ours();
-    ours.retainAll(excluded);
-    Set<String> manual = new HashSet<>(excluded);
-    manual.removeAll(ours);
-    List<String> roots = contentRootUrls();
+    if (base == null || r.isEmpty()) return Set.of();
+    Set<String> manual = manualUrls();
     boolean walkNodeModules = r.rules().stream().anyMatch(x -> x.pattern().contains("node_modules"));
-    Map<String, String> want = new TreeMap<>();
-    if (!r.isEmpty()) {
-      walk(base, (rel, url) -> {
-        if (manual.contains(url)) return false;
-        if (r.isIgnored(rel, true)) {
-          if (inContent(url, roots)) want.put(url, rel);
-          return false;
-        }
-        return walkNodeModules || !rel.endsWith("node_modules") || rel.contains("node_modules/");
-      });
-    }
-    List<Change> out = new ArrayList<>();
-    for (Map.Entry<String, String> e : want.entrySet()) {
-      if (!ours.contains(e.getKey())) out.add(new Change(e.getKey(), e.getValue(), true, FILE_NAME));
-    }
-    String baseUrl = VfsUtilCore.pathToUrl(base.toString());
-    for (String url : ours) {
-      if (!want.containsKey(url)) {
-        String rel = url.startsWith(baseUrl + "/") ? url.substring(baseUrl.length() + 1) : url;
-        // still matched (the folder is only gone for now, say dist/ after a clean): keep the exclusion
-        if (r.isIgnored(rel, true) || ancestorIgnored(r, rel)) continue;
-        out.add(new Change(url, rel, false, "removed from " + FILE_NAME));
+    Set<String> want = new TreeSet<>();
+    walk(base, (rel, url) -> {
+      if (manual.contains(url)) return false;
+      if (r.isIgnored(rel, true)) {
+        want.add(url);
+        return false;
       }
+      return walkNodeModules || !rel.endsWith("node_modules") || rel.contains("node_modules/");
+    });
+    String baseUrl = VfsUtilCore.pathToUrl(base.toString().replace('\\', '/'));
+    for (String url : excluded) {
+      if (want.contains(url) || !url.startsWith(baseUrl + "/")) continue;
+      String rel = url.substring(baseUrl.length() + 1);
+      if (!Files.exists(base.resolve(rel)) && r.isIgnored(rel, true) && !ancestorIgnored(r, rel)) want.add(url);
     }
-    return out;
+    return want;
   }
 
-  private static boolean inContent(String url, List<String> roots) {
-    for (String root : roots) {
-      if (url.startsWith(root + "/")) return true;
-    }
-    return false;
+  /**
+   * 0.1.0 stored exclusions in module roots (.iml); hand them back so only the policy decides. Done a few seconds after
+   * opening, because IntelliJ reloads module roots from .iml early on and would undo it; repeated until it sticks.
+   */
+  private void migrateFromModuleRoots() {
+    scheduleMigration(1);
+  }
+
+  private void scheduleMigration(int attempt) {
+    List<String> legacy = PropertiesComponent.getInstance(project).getList(LEGACY_OURS);
+    if (legacy == null || legacy.isEmpty() || attempt > 6) return;
+    AppExecutorUtil.getAppScheduledExecutorService().schedule(() -> ApplicationManager.getApplication().invokeLater(() -> {
+      if (project.isDisposed()) return;
+      Set<String> remove = new HashSet<>(legacy);
+      boolean left = false;
+      for (Module m : ModuleManager.getInstance(project).getModules()) {
+        boolean has = false;
+        for (ContentEntry ce : ModuleRootManager.getInstance(m).getContentEntries()) {
+          for (String u : ce.getExcludeFolderUrls()) has |= remove.contains(u);
+        }
+        if (!has) continue;
+        left = true;
+        ModuleRootModificationUtil.updateModel(m, model -> {
+          for (ContentEntry ce : model.getContentEntries()) {
+            for (ExcludeFolder ef : ce.getExcludeFolders()) {
+              if (remove.contains(ef.getUrl())) ce.removeExcludeFolder(ef);
+            }
+          }
+        });
+      }
+      if (left) {
+        scheduleMigration(attempt + 1); // check again that the change stuck
+        return;
+      }
+      PropertiesComponent.getInstance(project).setList(LEGACY_OURS, null);
+      PropertiesComponent.getInstance(project).unsetValue(LEGACY_OURS);
+      LOG.info("moved " + legacy.size() + " exclusions from module roots to the exclude policy");
+      // those folders no longer count as hand-made: recompute
+      ApplicationManager.getApplication().executeOnPooledThread(() -> {
+        lastHandled = null;
+        readAll();
+        update(false);
+      });
+    }, project.getDisposed()), 5, TimeUnit.SECONDS);
   }
 
   /** Visits folders below base (not base itself); the visitor returns whether to go into the folder. */
@@ -326,16 +403,16 @@ public final class IndexIgnore implements Disposable {
 
   // ---- default file ------------------------------------------------------------------------------------------------
 
-  /** Safe folder names that exist here, plus {@code .gitignore} lines that match folders (never the NEVER ones). */
+  /** Safe folder names that exist here, hand-made exclusions, and {@code .gitignore} lines that match folders. */
   List<Candidate> candidates() {
     Path base = base();
     if (base == null) return List.of();
     Map<String, List<String>> byName = new LinkedHashMap<>();
-    List<String[]> allDirs = new ArrayList<>(); // rel, url
+    List<String> allDirs = new ArrayList<>();
     walk(base, (rel, url) -> {
       String name = rel.substring(rel.lastIndexOf('/') + 1);
       if (NEVER.contains(name)) return false;
-      allDirs.add(new String[]{rel, url});
+      allDirs.add(rel);
       if (SAFE.contains(name)) {
         byName.computeIfAbsent(name, k -> new ArrayList<>()).add(rel);
         return false;
@@ -352,8 +429,8 @@ public final class IndexIgnore implements Disposable {
     }
     // folders excluded by hand now: writing them down makes them part of the shared file (they stay hand-made)
     String baseUrl = VfsUtilCore.pathToUrl(base.toString().replace('\\', '/'));
-    for (String url : new java.util.TreeSet<>(excludedUrls())) {
-      if (!url.startsWith(baseUrl + "/") || ours().contains(url)) continue;
+    for (String url : new TreeSet<>(manualUrls())) {
+      if (!url.startsWith(baseUrl + "/")) continue;
       String rel = url.substring(baseUrl.length() + 1);
       String entry = "/" + rel + "/";
       if (!out.containsKey(entry) && Files.isDirectory(base.resolve(rel))) {
@@ -368,8 +445,8 @@ public final class IndexIgnore implements Disposable {
         if (NEVER.contains(last)) continue;
         IgnoreRules one = IgnoreRules.parse(rule.line());
         List<String> matches = new ArrayList<>();
-        for (String[] d : allDirs) {
-          if (one.isIgnored(d[0], true) && !ancestorIgnored(one, d[0])) matches.add(d[0]);
+        for (String d : allDirs) {
+          if (one.isIgnored(d, true) && !ancestorIgnored(one, d)) matches.add(d);
         }
         if (matches.isEmpty() || matches.stream().anyMatch(m -> NEVER.contains(m.substring(m.lastIndexOf('/') + 1)))) continue;
         String entry = rule.line().trim();
@@ -388,18 +465,13 @@ public final class IndexIgnore implements Disposable {
   static String defaultText(Collection<String> entries) {
     StringBuilder b = new StringBuilder()
         .append("# Folders IntelliJ should not index, in .gitignore syntax (plugin: Index Ignore).\n")
-        .append("# Matching folders become excluded folders; changes apply 1 second after you stop typing.\n")
+        .append("# Matching folders are excluded; changes apply 1 second after you stop typing.\n")
         .append("# Keep node_modules, build/out/target and .venv indexed: build tools and SDKs need them.\n\n");
     for (String e : entries) b.append(e).append('\n');
     return b.toString();
   }
 
   // ---- UI flows ----------------------------------------------------------------------------------------------------
-
-  private void expirePending() {
-    if (pending != null) pending.expire();
-    pending = null;
-  }
 
   void offerDefault(List<Candidate> candidates) {
     PropertiesComponent.getInstance(project).setValue(OFFERED, true);
@@ -411,7 +483,7 @@ public final class IndexIgnore implements Disposable {
         NotificationType.INFORMATION);
     n.addAction(NotificationAction.createSimpleExpiring("Review…", () -> createDefault(candidates)));
     n.addAction(NotificationAction.createSimpleExpiring("Not now", () -> {}));
-    expirePending();
+    if (pending != null) pending.expire();
     pending = n;
     n.notify(project);
   }
@@ -429,17 +501,15 @@ public final class IndexIgnore implements Disposable {
         "Checked lines go into " + FILE_NAME + " in the project folder; the folders they match are excluded from indexing.",
         new String[]{"Line", "Matches", "Source"}, rows, "Create and Apply");
     if (!d.showAndGet()) return;
-    List<String> entries = d.checked().stream().map(PreviewDialog.Row::first).toList();
-    String text = defaultText(entries);
+    String text = defaultText(d.checked().stream().map(PreviewDialog.Row::first).toList());
     writeFile(text);
-    applyText(text);
+    applyNow();
   }
 
   void writeFile(String text) {
     Path f = file();
     if (f == null) return;
-    lastHandledText = text;
-    rules = null;
+    texts.put(FILE_NAME, text);
     VirtualFile dir = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(f.getParent());
     if (dir == null) return;
     WriteCommandAction.runWriteCommandAction(project, "Create " + FILE_NAME, null, () -> {
@@ -453,82 +523,16 @@ public final class IndexIgnore implements Disposable {
     });
   }
 
-  /** Computes the changes for this text in the background and applies all of them. */
-  void applyText(String text) {
+  /** Rescans the folders now and says what changed (Tools menu, new file). */
+  void applyNow() {
     ApplicationManager.getApplication().executeOnPooledThread(() -> {
-      List<Change> changes = changes(IgnoreRules.parse(text));
-      ApplicationManager.getApplication().invokeLater(() -> {
-        if (changes.isEmpty()) {
-          info("Nothing to change", FILE_NAME + " matches the excluded folders already.");
-        } else {
-          apply(changes, false);
-        }
-      }, project.getDisposed());
+      readAll();
+      String text = combined();
+      lastHandled = text;
+      IgnoreRules r = IgnoreRules.parse(text);
+      rules = r;
+      publish(compute(r), true, true);
     });
-  }
-
-  /** Changes module roots on the EDT; remembers which exclusions are ours. */
-  void apply(List<Change> changes, boolean quiet) {
-    if (project.isDisposed() || changes.isEmpty()) return;
-    Map<String, Boolean> todo = new LinkedHashMap<>();
-    for (Change c : changes) todo.put(c.url(), c.exclude());
-    Set<String> ours = ours();
-    int excluded = 0, restored = 0;
-    for (Module m : ModuleManager.getInstance(project).getModules()) {
-      List<String> add = new ArrayList<>(), remove = new ArrayList<>();
-      for (ContentEntry ce : ModuleRootManager.getInstance(m).getContentEntries()) {
-        Set<String> present = new HashSet<>(ce.getExcludeFolderUrls());
-        for (Map.Entry<String, Boolean> t : todo.entrySet()) {
-          String url = t.getKey();
-          if (t.getValue()) {
-            if (url.startsWith(ce.getUrl() + "/") && !present.contains(url) && innermost(ce.getUrl(), url)) add.add(url);
-          } else if (present.contains(url)) {
-            remove.add(url);
-          }
-        }
-      }
-      if (add.isEmpty() && remove.isEmpty()) continue;
-      ModuleRootModificationUtil.updateModel(m, model -> {
-        for (ContentEntry ce : model.getContentEntries()) {
-          for (String url : add) {
-            if (url.startsWith(ce.getUrl() + "/") && innermost(ce.getUrl(), url)) ce.addExcludeFolder(url);
-          }
-          for (ExcludeFolder ef : ce.getExcludeFolders()) {
-            if (remove.contains(ef.getUrl())) ce.removeExcludeFolder(ef);
-          }
-        }
-      });
-      excluded += add.size();
-      restored += remove.size();
-      ours.addAll(add);
-      ours.removeAll(remove);
-    }
-    for (Map.Entry<String, Boolean> t : todo.entrySet()) {
-      if (!t.getValue()) ours.remove(t.getKey());
-    }
-    PropertiesComponent props = PropertiesComponent.getInstance(project);
-    props.setList(OURS, new ArrayList<>(ours));
-    List<String> parts = new ArrayList<>();
-    if (excluded > 0) parts.add("Excluded " + excluded + " folder" + (excluded == 1 ? "" : "s"));
-    if (restored > 0) parts.add((parts.isEmpty() ? "I" : "i") + "ndexing " + restored + " again");
-    if (!parts.isEmpty()) info(FILE_NAME + " applied", String.join(", ", parts) + ".");
-    else if (!quiet) info(FILE_NAME + " applied", "Nothing to change.");
-  }
-
-  /** True when no other content root of the project sits between root and url (nested modules own their folders). */
-  private boolean innermost(String rootUrl, String url) {
-    for (String other : contentRootUrlsOnEdt()) {
-      if (other.length() > rootUrl.length() && other.startsWith(rootUrl + "/") && url.startsWith(other + "/")) return false;
-    }
-    return true;
-  }
-
-  private List<String> contentRootUrlsOnEdt() {
-    List<String> out = new ArrayList<>();
-    for (Module m : ModuleManager.getInstance(project).getModules()) {
-      for (ContentEntry ce : ModuleRootManager.getInstance(m).getContentEntries()) out.add(ce.getUrl());
-    }
-    return out;
   }
 
   private void info(String title, String content) {

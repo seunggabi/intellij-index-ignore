@@ -23,13 +23,11 @@ final class Actions {
       Project p = e.getProject();
       if (p == null) return;
       IndexIgnore ii = IndexIgnore.get(p);
-      Path f = ii.file();
-      if (f == null || !Files.isRegularFile(f)) {
+      if (!ii.anyFile()) {
         new Create().actionPerformed(e);
         return;
       }
-      String text = ii.readText(f);
-      ii.applyText(text == null ? "" : text);
+      ii.applyNow();
     }
 
     @Override public void update(AnActionEvent e) {
