@@ -1,16 +1,16 @@
 # Index Ignore
 
-[![GitHub Stars](https://img.shields.io/github/stars/seunggabi/intellij-index-ignore?style=social)](https://github.com/seunggabi/intellij-index-ignore/stargazers)
-[![Release](https://github.com/seunggabi/intellij-index-ignore/actions/workflows/release.yml/badge.svg)](https://github.com/seunggabi/intellij-index-ignore/actions/workflows/release.yml)
-[![Latest Release](https://img.shields.io/github/v/release/seunggabi/intellij-index-ignore?color=blue)](https://github.com/seunggabi/intellij-index-ignore/releases/latest)
-[![IntelliJ 2025.3+](https://img.shields.io/badge/IntelliJ-2025.3%2B-000000?logo=intellijidea)](https://www.jetbrains.com/idea/)
+[![GitHub Stars](https://img.shields.io/github/stars/seunggabi/jetbrains-index-ignore?style=social)](https://github.com/seunggabi/jetbrains-index-ignore/stargazers)
+[![Release](https://github.com/seunggabi/jetbrains-index-ignore/actions/workflows/release.yml/badge.svg)](https://github.com/seunggabi/jetbrains-index-ignore/actions/workflows/release.yml)
+[![Latest Release](https://img.shields.io/github/v/release/seunggabi/jetbrains-index-ignore?color=blue)](https://github.com/seunggabi/jetbrains-index-ignore/releases/latest)
+[![JetBrains IDEs 2025.3+](https://img.shields.io/badge/JetBrains%20IDEs-2025.3%2B-000000?logo=jetbrains)](https://www.jetbrains.com/ides/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [![JetBrains Marketplace](https://img.shields.io/jetbrains/plugin/v/37071?label=Marketplace)](https://plugins.jetbrains.com/plugin/37071-index-ignore)
 
-**[Install from Marketplace](https://plugins.jetbrains.com/plugin/37071-index-ignore)** · **[⬇ Download latest](https://github.com/seunggabi/intellij-index-ignore/releases/latest)** · Settings → Plugins → ⚙ → Install Plugin from Disk
+**[Install from Marketplace](https://plugins.jetbrains.com/plugin/37071-index-ignore)** · **[⬇ Download latest](https://github.com/seunggabi/jetbrains-index-ignore/releases/latest)** · Settings → Plugins → ⚙ → Install Plugin from Disk
 
-An IntelliJ plugin that reads a `.indexignore` file in the project folder, in `.gitignore` syntax, and keeps the folders it matches out of indexing.
+A plugin for JetBrains IDEs (IntelliJ IDEA, WebStorm, PyCharm, GoLand, PhpStorm, Rider, CLion…) that reads a `.indexignore` file in the project folder, in `.gitignore` syntax, and keeps the folders it matches out of indexing.
 
 ```gitignore
 # .indexignore
@@ -35,7 +35,7 @@ None of them is a file that sits in the repository, reads like `.gitignore` and 
 ## How it works
 
 - Every folder a line matches is **excluded** — left out of indexing, Find in Files and Go to File, like *Mark Directory as → Excluded* — but **nothing is written to `.iml`**: the plugin hands the list to IntelliJ through an exclude policy, so there is no diff for teams that commit `.idea`.
-- **`.analysisignore` is read too.** It is the file IntelliJ itself is adding ([IJPL-252267](https://youtrack.jetbrains.com/issue/IJPL-252267)); keeping your rules there lets you drop the plugin once the built-in support ships. Both files are combined, `.analysisignore` first.
+- **`.analysisignore` is read too.** It is the file the JetBrains platform itself is adding ([IJPL-252267](https://youtrack.jetbrains.com/issue/IJPL-252267)); keeping your rules there lets you drop the plugin once the built-in support ships. Both files are combined, `.analysisignore` first.
 - **When it applies** — automatically, no button to press:
   - 1 second after you stop typing in `.indexignore` (saved or not),
   - when the file changes on disk (git checkout, pull, another editor),
@@ -80,7 +80,7 @@ As in Git, a folder inside an excluded folder cannot be re-included: write `/dat
 - `node_modules` is not searched unless a line mentions it. The scan stops 16 folders deep and after 200,000 folders; `.git`, `.idea`, symlinks and names in *Ignored Files and Folders* are skipped.
 - The current list is kept per machine (`.idea/workspace.xml`) so it applies the moment a project opens; the files themselves are the shared source.
 
-## Built-in IntelliJ support
+## Built-in support in JetBrains IDEs
 
 JetBrains is adding `.analysisignore` to the platform ([IJPL-252267](https://youtrack.jetbrains.com/issue/IJPL-252267)), off by default for now (registry `ide.analysisignore.file.enabled`). This plugin reads the same file, and adds `!` negation, `[a-z]` classes and escapes, which the built-in matcher does not have yet. Feedback is posted on the ticket, and [JetBrains/intellij-community#3804](https://github.com/JetBrains/intellij-community/pull/3804) proposes adding these to the built-in matcher, plus `.claude`, `.cursor` and `.omc` as default exclusions. Notes: [docs/proposal](docs/proposal).
 
@@ -103,7 +103,7 @@ Security reports: [SECURITY.md](SECURITY.md).
 
 ## Star History
 
-[![Star History Chart](https://api.star-history.com/svg?repos=seunggabi/intellij-index-ignore&type=Date)](https://star-history.com/#seunggabi/intellij-index-ignore&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=seunggabi/jetbrains-index-ignore&type=Date)](https://star-history.com/#seunggabi/jetbrains-index-ignore&Date)
 
 ## License
 
