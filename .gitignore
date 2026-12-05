@@ -1,0 +1,9 @@
+out/
+dist/
+.idea/
+*.iml
+.DS_Store
+.omc/
+.claude/
+HANDOFF.md
+verification-*/

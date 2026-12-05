@@ -1,0 +1,47 @@
+name: release
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is the version new?
+        id: ver
+        run: |
+          v=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' resources/META-INF/plugin.xml)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$v" >/dev/null; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      # build.sh compiles against an IDE's lib/*, so 2025.3 (since-build 253) is fetched and cached
+      - uses: actions/cache@v4
+        id: ide
+        with:
+          path: ~/ide
+          key: idea-2025.3
+      - name: Download IDE
+        if: steps.ide.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/ide
+          curl -fsSL https://download.jetbrains.com/idea/idea-2025.3.tar.gz | tar -xz -C ~/ide --strip-components=1
+      - name: Build and test
+        run: IDE="$HOME/ide" JAVAC="$JAVA_HOME/bin/javac" ./build.sh
+      - name: Tag and release
+        if: github.event_name == 'push' && steps.ver.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: IDE="$HOME/ide" JAVAC="$JAVA_HOME/bin/javac" ./build.sh release
+      # set the repository variable MARKETPLACE_PLUGIN_ID after the first manual upload
+      - name: Publish to JetBrains Marketplace
+        if: github.event_name == 'push' && steps.ver.outputs.new == 'true' && vars.MARKETPLACE_PLUGIN_ID != ''
+        env:
+          TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
+          PLUGIN_ID: ${{ vars.MARKETPLACE_PLUGIN_ID }}
+        run: |
+          curl -fsS -H "Authorization: Bearer $TOKEN" -F "pluginId=$PLUGIN_ID" \
+            -F "file=@dist/index-ignore-${{ steps.ver.outputs.version }}.jar" https://plugins.jetbrains.com/plugin/uploadPlugin

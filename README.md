@@ -1,0 +1,88 @@
+# Index Ignore
+
+**[⬇ Download latest](https://github.com/seunggabi/intellij-index-ignore/releases/latest)** · Settings → Plugins → ⚙ → Install Plugin from Disk
+
+An IntelliJ plugin that reads a `.indexignore` file in the project folder, in `.gitignore` syntax, and keeps the folders it matches out of indexing.
+
+```gitignore
+# .indexignore
+.omc/
+.claude/
+/dist/
+coverage/
+**/__snapshots__/
+!/coverage/keep/
+```
+
+## Why
+
+Agent tools, caches and build output (`.omc`, `.claude`, `dist`, `.next`, `coverage`, `.pytest_cache`…) fill up the index, search results and Go to File. IntelliJ can leave folders out, but only by hand and in three different places:
+
+- Settings → Editor → File Types → **Ignored Files and Folders** (by name, for every project)
+- Project Structure → Modules → **Exclude files** (patterns per module)
+- **Mark Directory as → Excluded** (one folder at a time, stored in `.idea`/`.iml`)
+
+None of them is a file that sits in the repository, reads like `.gitignore` and can be shared with the team. Related YouTrack issues: [IDEA-140714](https://youtrack.jetbrains.com/issue/IDEA-140714) (exclude gitignored files), [IDEA-127753](https://youtrack.jetbrains.com/issue/IDEA-127753), [IDEA-150784](https://youtrack.jetbrains.com/issue/IDEA-150784).
+
+## How it works
+
+- Every folder a line matches becomes an **excluded folder** of the module that contains it — the same thing as *Mark Directory as → Excluded*.
+- **When it applies** — automatically, no button to press:
+  - 1 second after you stop typing in `.indexignore` (saved or not),
+  - when the file changes on disk (git checkout, pull, another editor),
+  - when the project opens,
+  - when a folder that matches is created (say `dist/` after a build).
+
+  A notification then says what changed: *Excluded 2 folders, indexing 1 again*.
+- Removing a line indexes its folders again. The plugin remembers which exclusions it added, so **exclusions you made yourself are never changed**. A matched folder that is deleted for a while (`dist/` after a clean) keeps its exclusion.
+- **Folders not in the file are left alone**, not forced into the index: hand-made exclusions, *Ignored Files and Folders* and Gradle/Maven output folders keep working. You don't need to copy them into `.indexignore`; do it only to share them through the repository.
+- No `.indexignore` yet: one notification per project offers a default file. Its dialog lists the safe tool folders that exist here, folders you excluded by hand (source *excluded now*) and the `.gitignore` lines that match folders, each with a checkbox; all but the other `.gitignore` lines start checked.
+- **Tools → Index Ignore**: *Apply .indexignore Now* and *Create or Open .indexignore*.
+- Editor: comments and `!` are highlighted, Ctrl+Space completes folder paths, and a weak warning marks folders tools need indexed.
+
+### Default candidates
+
+Offered when the folder exists: `.omc`, `.claude`, `dist`, `coverage`, `.next`, `.nuxt`, `.turbo`, `.cache`, `.parcel-cache`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `__pycache__`, `logs`, `tmp`. A name found only at the top is written root-relative (`/logs/`), so a same-named folder deeper down stays indexed.
+
+Never offered, also not from `.gitignore`: `node_modules` (JS/TS navigation and completion need it), `build`, `out`, `target` (Gradle and Maven already exclude their output, and generated sources live there), `.venv` / `venv` (the Python SDK).
+
+## Format
+
+`.gitignore` syntax, relative to the folder holding `.indexignore` (the project folder):
+
+| Pattern | Meaning |
+|---|---|
+| `# text` | comment; blank lines are skipped |
+| `name/` | trailing `/`: folders only (every match here is a folder anyway) |
+| `name` | a folder with this name at any depth |
+| `/name` or `a/b` | a leading or middle `/` anchors the pattern to the project folder |
+| `*` `?` `[a-z]` `[!a-z]` | any characters / one character / a set, inside one path segment |
+| `**/x`, `a/**`, `a/**/b` | any number of folders |
+| `!pattern` | re-include; the last matching line wins |
+| `\#`, `\!`, `\ ` | a literal `#`, `!` or trailing space |
+
+As in Git, a folder inside an excluded folder cannot be re-included: write `/data/*/` + `!/data/keep/`, not `/data/` + `!/data/keep/`.
+
+## Limits
+
+- Only folders are excluded. A pattern that matches files only (`*.log`) does nothing — use *Ignored Files and Folders* for those.
+- Only `.indexignore` in the project folder is read; nested `.indexignore` files are not.
+- A matched folder must be inside a module content root. Folders outside every module are skipped.
+- `node_modules` is not searched unless a line mentions it. The scan stops 16 folders deep and after 200,000 folders; `.git`, `.idea`, symlinks and names in *Ignored Files and Folders* are skipped.
+- Exclusions live in the IDE project model (`.idea` / `.iml`), like ones made by hand. The list of folders the plugin added is kept per machine (`.idea/workspace.xml`), so on a teammate's machine exclusions that came in through a committed `.iml` count as hand-made until their own apply.
+
+## Build
+
+No Gradle: `build.sh` compiles with `javac` against the installed IntelliJ (2025.3+, since-build 253), runs the matcher tests and writes `dist/index-ignore-<version>.jar`.
+
+```bash
+./build.sh            # build + test
+./build.sh install    # also copy into the IDE plugins folder; restart the IDE
+./build.sh release    # also tag v<version> and create a GitHub release
+```
+
+CI (`.github/workflows/release.yml`) builds against IntelliJ 2025.3 on every push to `main` and creates a release when the version in `plugin.xml` is new.
+
+## License
+
+MIT

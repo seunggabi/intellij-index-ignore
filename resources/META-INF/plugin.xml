@@ -1,0 +1,41 @@
+<idea-plugin>
+  <id>seunggabi.index-ignore</id>
+  <name>Index Ignore</name>
+  <version>0.1.0</version>
+  <vendor url="https://github.com/seunggabi/intellij-index-ignore">seunggabi</vendor>
+  <idea-version since-build="253"/>
+  <description><![CDATA[
+    A <code>.indexignore</code> file in the project folder, written in <code>.gitignore</code> syntax,
+    decides which folders IntelliJ leaves out of indexing.
+    <ul>
+      <li>Matching folders become excluded folders of their module, the same as <em>Mark Directory as → Excluded</em>.</li>
+      <li>Syntax: <code>#</code> comments, trailing <code>/</code> for folders, <code>*</code>, <code>?</code>, <code>[a-z]</code>, <code>**</code>, leading <code>/</code> for the project folder, <code>!</code> to re-include.</li>
+      <li>Applied automatically: 1 second after you stop typing in <code>.indexignore</code> (saved or not), when it changes on disk (git checkout), when the project opens, and when a matching folder is created. A notification tells what changed.</li>
+      <li>Removing a line indexes that folder again. Exclusions you made by hand are never touched.</li>
+      <li>No file yet: one notification offers a default file with tool folders that exist here
+          (<code>.omc</code>, <code>.claude</code>, <code>dist</code>, <code>coverage</code>, <code>.next</code>, caches, <code>logs</code>, <code>tmp</code>…)
+          and matching <code>.gitignore</code> lines. <code>node_modules</code>, <code>build</code>/<code>out</code>/<code>target</code> and <code>.venv</code> are never suggested.</li>
+      <li>Folders created later (say <code>dist/</code> after a build) are excluded as soon as they appear.</li>
+      <li>Editor help: comment highlighting, folder completion (Ctrl+Space), warnings for folders tools need indexed.</li>
+      <li>Tools → Index Ignore: apply now, or create / open the file. Folders not matched are left as they are: hand-made exclusions and build-tool settings stay.</li>
+    </ul>
+  ]]></description>
+  <change-notes><![CDATA[0.1.0 — first release: .indexignore applied automatically as excluded folders, default file from safe candidates and .gitignore, folder completion and highlighting.]]></change-notes>
+  <depends>com.intellij.modules.platform</depends>
+  <extensions defaultExtensionNs="com.intellij">
+    <postStartupActivity implementation="seunggabi.indexignore.Startup"/>
+    <notificationGroup id="Index Ignore" displayType="BALLOON"/>
+    <fileType name="PLAIN_TEXT" fileNames=".indexignore"/>
+    <annotator language="TEXT" implementationClass="seunggabi.indexignore.Editor$Highlighter"/>
+    <completion.contributor language="TEXT" implementationClass="seunggabi.indexignore.Editor$Completion"/>
+  </extensions>
+  <actions>
+    <group id="seunggabi.indexignore.Group" text="Index Ignore" popup="true">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+      <action id="seunggabi.indexignore.Apply" class="seunggabi.indexignore.Actions$Apply" text="Apply .indexignore Now"
+              description="Exclude the folders .indexignore matches now"/>
+      <action id="seunggabi.indexignore.Create" class="seunggabi.indexignore.Actions$Create" text="Create or Open .indexignore"
+              description="Open .indexignore, or create one from safe defaults"/>
+    </group>
+  </actions>
+</idea-plugin>
