@@ -1,6 +1,8 @@
 # YouTrack drafts: `.indexignore` / file-based exclusion
 
-Draft only. Nothing here has been posted. Checked 2026-12-06 with the YouTrack REST API
+**Posted 2026-12-06:** Draft 1 (updated for 0.2.0) as [a comment on IJPL-252267](https://youtrack.jetbrains.com/issue/IJPL-252267#focus=Comments-27-14761713), followed by [a link to the implementation PR](https://youtrack.jetbrains.com/issue/IJPL-252267#focus=Comments-27-14761719), [JetBrains/intellij-community#3804](https://github.com/JetBrains/intellij-community/pull/3804). Drafts 2 and 3 are not posted.
+
+Checked 2026-12-06 with the YouTrack REST API
 (`/api/issues/<id>`) and intellij-community `master` at commit `8e82b1ae50c4`.
 
 ## Status of the related issues
